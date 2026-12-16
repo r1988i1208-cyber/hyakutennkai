@@ -163,6 +163,51 @@
   .chip-item { background: var(--card-sub); padding: 10px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; }
   .chip-item input { width: 70px; }
 
+  .transfer-box {
+    background: var(--card-sub);
+    border-radius: 8px;
+    padding: 12px;
+    margin-bottom: 10px;
+  }
+  .transfer-row {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+  .quick-枚-row {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .枚-btn {
+    flex: 1;
+    padding: 8px 6px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .枚-btn.active {
+    background: var(--accent-dark);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .transfer-history-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: var(--card-sub);
+    padding: 8px 10px;
+    border-radius: 8px;
+    margin-bottom: 6px;
+    font-size: 12px;
+  }
+
   .history-item {
     background: var(--card-sub);
     padding: 10px;
@@ -254,12 +299,46 @@
       <div class="table-wrap">
         <table id="fullSummaryTable"></table>
       </div>
-      <p class="note">※ラス率は3人打ち＝3位、4人打ち＝4位で集計。平均順位は抜け番除く参加半荘の平均です。総合計ptにはチップ換算ptも含まれます。</p>
+      <p class="note">※1pt（1,000点）＝100円換算／チップ1枚＝5,000点（5pt）換算。チップ移動は戦績（トップ率・平均順位）には反映されず、総合計ptと金額にのみ合算されます。</p>
     </div>
 
+    <!-- 途中補充・10枚単位チップ移動 -->
     <div class="card">
       <div class="card-title">
-        <span>対局終了時 チップ精算（<span id="chipDateLabel"></span>）</span>
+        <span>チップ移動（10枚単位・1枚5pt換算）</span>
+      </div>
+      <p class="note" style="margin-top:0; margin-bottom:10px;">各自25枚スタートの途中補充・受け渡し用です。渡す側がマイナス、受け取る側がプラスになり、そのまま収支ptに反映されます（戦績には影響しません）。</p>
+      <div class="transfer-box">
+        <div class="transfer-row">
+          <div>
+            <label style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:3px;">渡す人（-）</label>
+            <select id="chipFromSelect"></select>
+          </div>
+          <div style="padding-top:16px; font-weight:800; color:var(--accent);">→</div>
+          <div>
+            <label style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:3px;">受け取る人（+）</label>
+            <select id="chipToSelect"></select>
+          </div>
+        </div>
+        <div class="quick-枚-row">
+          <button type="button" class="枚-btn active" id="btn-枚-10" onclick="selectChipAmount(10, this)">+10枚（50pt）</button>
+          <button type="button" class="枚-btn" id="btn-枚-20" onclick="selectChipAmount(20, this)">+20枚（100pt）</button>
+          <button type="button" class="枚-btn" id="btn-枚-30" onclick="selectChipAmount(30, this)">+30枚（150pt）</button>
+        </div>
+        <div>
+          <label style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:3px;">移動枚数（手入力も可）</label>
+          <input type="number" id="chipTransferAmount" value="10" min="1" step="1">
+        </div>
+        <div id="chipTransferError" class="error-box"></div>
+        <button class="btn btn-primary" style="margin-top:10px;" onclick="addChipTransfer()">このチップ移動を記録</button>
+      </div>
+      <div id="chipTransferList"></div>
+    </div>
+
+    <!-- 対局終了時 チップ精算 -->
+    <div class="card">
+      <div class="card-title">
+        <span>対局終了時 チップ増減精算（<span id="chipDateLabel"></span>）</span>
       </div>
       <p class="note" style="margin-top:0; margin-bottom:10px;">その日の終了時のチップ増減枚数（＋/−）を入力してください。全員の合計が「0枚」になる必要があります。</p>
       <div class="chip-grid" id="chipInputs"></div>
@@ -286,7 +365,7 @@
       <div style="margin-top:12px;">
         <label style="font-size:12px; color:var(--text-muted);">チップ1枚あたりの換算ポイント（pt）</label>
         <input type="number" id="chipRateInput" value="5" style="margin-top:4px;">
-        <p class="note">例：1枚＝5,000点相当なら「5」、2,000点相当なら「2」</p>
+        <p class="note">例：1枚＝5,000点相当なら「5」、2,000点相当なら「2」（1pt＝100円で金額換算）</p>
       </div>
       <button class="btn btn-primary" onclick="saveSettings()">設定を保存</button>
     </div>
@@ -323,10 +402,13 @@
     players: ['A', 'B', 'C', 'D'],
     chipRate: 5,
     games: [],
-    chips: {}
+    chips: {},
+    chipTransfers: []
   };
 
   let appData = JSON.parse(localStorage.getItem('sanma_app_v1')) || structuredClone(DEFAULT_DATA);
+  if (!Array.isArray(appData.chipTransfers)) appData.chipTransfers = [];
+
   let currentMode = 3;
   let currentPeriod = 'day';
   let isInitialSnapshot = true;
@@ -343,6 +425,8 @@
     renderNukebanOptions();
     renderInputRows();
     renderQuickSummary();
+    renderChipTransferControls();
+    renderChipTransferList();
     renderChipInputs();
     renderFullSummary();
     renderHistory();
@@ -357,6 +441,7 @@
         chipRate: appData.chipRate,
         games: appData.games,
         chips: appData.chips,
+        chipTransfers: appData.chipTransfers || [],
         updatedAt: Date.now()
       });
       setSyncStatus('リアルタイム同期中', 'ok');
@@ -374,6 +459,7 @@
     document.getElementById('targetDate').value = today;
     document.getElementById('targetDate').addEventListener('change', () => {
       renderQuickSummary();
+      renderChipTransferList();
       renderChipInputs();
       renderFullSummary();
     });
@@ -383,12 +469,13 @@
     try {
       const snap = await getDoc(roomDocRef);
       const localCached = JSON.parse(localStorage.getItem('sanma_app_v1'));
-      if (!snap.exists() && localCached && (localCached.games?.length > 0 || Object.keys(localCached.chips || {}).length > 0)) {
+      if (!snap.exists() && localCached && (localCached.games?.length > 0 || Object.keys(localCached.chips || {}).length > 0 || localCached.chipTransfers?.length > 0)) {
         appData = {
           players: Array.isArray(localCached.players) && localCached.players.length === 4 ? localCached.players : DEFAULT_DATA.players,
           chipRate: Number(localCached.chipRate) || 5,
           games: Array.isArray(localCached.games) ? localCached.games : [],
-          chips: localCached.chips && typeof localCached.chips === 'object' ? localCached.chips : {}
+          chips: localCached.chips && typeof localCached.chips === 'object' ? localCached.chips : {},
+          chipTransfers: Array.isArray(localCached.chipTransfers) ? localCached.chipTransfers : []
         };
         await saveDataToCloud();
       } else if (!snap.exists()) {
@@ -402,7 +489,8 @@
             players: Array.isArray(data.players) && data.players.length === 4 ? data.players : ['A', 'B', 'C', 'D'],
             chipRate: Number(data.chipRate) || 5,
             games: Array.isArray(data.games) ? data.games : [],
-            chips: data.chips && typeof data.chips === 'object' ? data.chips : {}
+            chips: data.chips && typeof data.chips === 'object' ? data.chips : {},
+            chipTransfers: Array.isArray(data.chipTransfers) ? data.chipTransfers : []
           };
           localStorage.setItem('sanma_app_v1', JSON.stringify(appData));
           refreshAllUI();
@@ -428,6 +516,8 @@
     if (el) el.classList.add('active');
 
     if (tabName === 'summary') {
+      renderChipTransferControls();
+      renderChipTransferList();
       renderChipInputs();
       renderFullSummary();
     } else if (tabName === 'history') {
@@ -778,6 +868,93 @@
     document.getElementById('quickSummaryTable').innerHTML = html;
   }
 
+  function renderChipTransferControls() {
+    const fromSel = document.getElementById('chipFromSelect');
+    const toSel = document.getElementById('chipToSelect');
+    if (!fromSel || !toSel) return;
+    const prevFrom = fromSel.value || '0';
+    const prevTo = toSel.value || '1';
+    const optionsHtml = appData.players.map((name, idx) => `<option value="${idx}">${name}</option>`).join('');
+    fromSel.innerHTML = optionsHtml;
+    toSel.innerHTML = optionsHtml;
+    fromSel.value = prevFrom;
+    toSel.value = prevTo;
+  }
+
+  window.selectChipAmount = function(amount, el) {
+    document.getElementById('chipTransferAmount').value = amount;
+    document.querySelectorAll('.枚-btn').forEach(btn => btn.classList.remove('active'));
+    if (el) el.classList.add('active');
+  };
+
+  window.addChipTransfer = async function() {
+    const date = document.getElementById('targetDate').value;
+    const fromIdx = parseInt(document.getElementById('chipFromSelect').value, 10);
+    const toIdx = parseInt(document.getElementById('chipToSelect').value, 10);
+    const amount = parseInt(document.getElementById('chipTransferAmount').value, 10);
+    const errBox = document.getElementById('chipTransferError');
+
+    if (fromIdx === toIdx) {
+      errBox.style.display = 'block';
+      errBox.innerText = '渡す人と受け取る人は別のメンバーを選んでください。';
+      return;
+    }
+    if (isNaN(amount) || amount <= 0) {
+      errBox.style.display = 'block';
+      errBox.innerText = '移動枚数は1以上の整数を入力してください。';
+      return;
+    }
+
+    errBox.style.display = 'none';
+    if (!Array.isArray(appData.chipTransfers)) appData.chipTransfers = [];
+
+    appData.chipTransfers.unshift({
+      id: Date.now(),
+      date: date,
+      from: fromIdx,
+      to: toIdx,
+      amount: amount
+    });
+
+    await saveDataToCloud();
+    renderChipTransferList();
+    renderFullSummary();
+    alert(`${appData.players[fromIdx]} → ${appData.players[toIdx]} へ ${amount}枚（${amount * appData.chipRate}pt）のチップ移動を記録しました！`);
+  };
+
+  window.deleteChipTransfer = async function(id) {
+    if (!confirm('このチップ移動記録を削除しますか？')) return;
+    appData.chipTransfers = (appData.chipTransfers || []).filter(t => t.id !== id);
+    await saveDataToCloud();
+    renderChipTransferList();
+    renderFullSummary();
+  };
+
+  function renderChipTransferList() {
+    const listEl = document.getElementById('chipTransferList');
+    if (!listEl) return;
+    const date = document.getElementById('targetDate').value;
+    const dayTransfers = (appData.chipTransfers || []).filter(t => t.date === date);
+
+    if (dayTransfers.length === 0) {
+      listEl.innerHTML = `<p class="note" style="margin-top:4px;">${date} の途中チップ移動記録はありません。</p>`;
+      return;
+    }
+
+    listEl.innerHTML = dayTransfers.map(t => {
+      const fromName = appData.players[t.from] || '?';
+      const toName = appData.players[t.to] || '?';
+      const ptVal = t.amount * appData.chipRate;
+      return `<div class="transfer-history-item">
+        <div>
+          <b>${fromName}</b> (-${t.amount}枚) → <b>${toName}</b> (+${t.amount}枚)
+          <span style="color:var(--text-muted); margin-left:4px;">[${ptVal}pt]</span>
+        </div>
+        <button class="btn btn-danger" onclick="deleteChipTransfer(${t.id})">削除</button>
+      </div>`;
+    }).join('');
+  }
+
   function renderChipInputs() {
     const date = document.getElementById('targetDate').value;
     document.getElementById('chipDateLabel').innerText = date;
@@ -824,6 +1001,12 @@
     renderFullSummary();
   };
 
+  function formatYen(pt) {
+    const yen = pt * 100;
+    const sign = yen > 0 ? '+' : (yen < 0 ? '-' : '');
+    return `${sign}${Math.abs(yen).toLocaleString()}円`;
+  }
+
   function renderFullSummary() {
     const targetDate = document.getElementById('targetDate').value;
     const targetMonth = targetDate.slice(0, 7);
@@ -832,23 +1015,28 @@
     let label = '';
     let filteredGames = [];
     let filteredChipDates = [];
+    let filteredTransfers = [];
 
     if (currentPeriod === 'day') {
       label = `対象：${targetDate}（当日）`;
       filteredGames = appData.games.filter(g => g.date === targetDate);
       filteredChipDates = Object.keys(appData.chips).filter(d => d === targetDate);
+      filteredTransfers = (appData.chipTransfers || []).filter(t => t.date === targetDate);
     } else if (currentPeriod === 'month') {
       label = `対象：${targetMonth}（月間）`;
       filteredGames = appData.games.filter(g => g.date.startsWith(targetMonth));
       filteredChipDates = Object.keys(appData.chips).filter(d => d.startsWith(targetMonth));
+      filteredTransfers = (appData.chipTransfers || []).filter(t => t.date.startsWith(targetMonth));
     } else if (currentPeriod === 'year') {
       label = `対象：${targetYear}年（年間）`;
       filteredGames = appData.games.filter(g => g.date.startsWith(targetYear));
       filteredChipDates = Object.keys(appData.chips).filter(d => d.startsWith(targetYear));
+      filteredTransfers = (appData.chipTransfers || []).filter(t => t.date.startsWith(targetYear));
     } else {
       label = `対象：最初から現在まで（通算全データ）`;
       filteredGames = appData.games;
       filteredChipDates = Object.keys(appData.chips);
+      filteredTransfers = appData.chipTransfers || [];
     }
 
     document.getElementById('periodLabel').innerText = label;
@@ -880,13 +1068,19 @@
       for (let i = 0; i < 4; i++) chipCounts[i] += (c[i] || 0);
     });
 
+    filteredTransfers.forEach(t => {
+      const amt = Number(t.amount) || 0;
+      if (typeof t.from === 'number' && t.from >= 0 && t.from < 4) chipCounts[t.from] -= amt;
+      if (typeof t.to === 'number' && t.to >= 0 && t.to < 4) chipCounts[t.to] += amt;
+    });
+
     let html = `<tr>
       <th>名前</th>
       <th>トップ</th>
       <th>連対</th>
       <th>ラス</th>
       <th>平均</th>
-      <th>総合計pt</th>
+      <th>総合計pt / 金額</th>
     </tr>`;
 
     for (let i = 0; i < 4; i++) {
@@ -905,7 +1099,7 @@
         <td>${rentaiRate}<br><span style="font-size:10px;color:var(--text-muted);">${top2Counts[i]}回</span></td>
         <td>${lastRate}<br><span style="font-size:10px;color:var(--text-muted);">${lastCounts[i]}回</span></td>
         <td><b>${avgRank}</b></td>
-        <td class="${tCls} total-col">${total > 0 ? '+' : ''}${total}<br><span style="font-size:10px;font-weight:400;color:var(--text-muted);">C:${chipCounts[i]>0?'+':''}${chipCounts[i]}</span></td>
+        <td class="${tCls} total-col">${total > 0 ? '+' : ''}${total}<br><span style="font-size:10px;font-weight:700;">${formatYen(total)}</span><br><span style="font-size:10px;font-weight:400;color:var(--text-muted);">C:${chipCounts[i]>0?'+':''}${chipCounts[i]}</span></td>
       </tr>`;
     }
     document.getElementById('fullSummaryTable').innerHTML = html;
@@ -971,6 +1165,8 @@
     renderNukebanOptions();
     renderInputRows();
     renderQuickSummary();
+    renderChipTransferControls();
+    renderChipTransferList();
     renderChipInputs();
     renderFullSummary();
     alert('設定を保存・同期しました！');
@@ -993,7 +1189,8 @@
           players: parsed.players.length === 4 ? parsed.players : ['A', 'B', 'C', 'D'],
           chipRate: Number(parsed.chipRate) || 5,
           games: parsed.games,
-          chips: parsed.chips || {}
+          chips: parsed.chips || {},
+          chipTransfers: Array.isArray(parsed.chipTransfers) ? parsed.chipTransfers : []
         };
         await saveDataToCloud();
         refreshAllUI();
