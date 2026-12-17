@@ -599,7 +599,7 @@
             </select>
           </div>
           <div id="score-cell-${i}">
-            ${isOut ? '<input type="text" value="-" disabled style="text-align:center;">' : `<input type="number" id="score-${i}" step="1" placeholder="点数" onchange="onInputChanged(true)">`}
+            ${isOut ? '<input type="text" value="-" disabled style="text-align:center;">' : `<input type="number" id="score-${i}" step="1" placeholder="点数" oninput="onInputChanged(true)">`}
           </div>
           <div class="pt-preview" id="pt-${i}">-</div>
         </div>
