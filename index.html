@@ -90,40 +90,22 @@
   }
 
   .player-row {
-    display: grid;
-    grid-template-columns: 75px 85px 1fr 65px;
-    gap: 8px;
-    align-items: center;
-    padding: 8px 0;
-    border-bottom: 1px solid var(--border);
-  }
-  .player-row:last-child { border-bottom: none; }
-  .player-row.disabled { opacity: 0.35; }
-  .p-name { font-weight: 700; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-  select, input[type="number"], input[type="text"], input[type="date"] {
-    background: var(--card-sub);
-    border: 1px solid var(--border);
-    color: var(--text);
-    padding: 8px;
-    border-radius: 6px;
-    font-size: 15px;
-    width: 100%;
-  }
-  input[type="number"] { text-align: right; font-weight: 700; }
-  input:disabled, select:disabled { background: #161a1d; color: #555; }
-
-  .auto-score {
-    text-align: right;
-    font-weight: 700;
-    font-size: 16px;
-    color: var(--accent);
-    padding: 8px;
-    background: rgba(16, 185, 129, 0.1);
-    border-radius: 6px;
-    border: 1px dashed var(--accent);
-  }
-  .pt-preview { text-align: right; font-size: 13px; font-weight: 700; }
+  display: grid;
+  grid-template-columns: 1fr 110px;
+  grid-template-areas:
+    "name rank"
+    "score pt";
+  gap: 8px 10px;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.player-row:last-child { border-bottom: none; }
+.player-row.disabled { opacity: 0.35; }
+.p-name { grid-area: name; font-weight: 700; font-size: 18px; }
+.player-row > div:nth-child(2) { grid-area: rank; }
+.player-row > div:nth-child(3) { grid-area: score; }
+.pt-preview { grid-area: pt; text-align: right; font-size: 18px; font-weight: 800; }
   .plus { color: #34d399; }
   .minus { color: #f87171; }
 
@@ -282,7 +264,7 @@
         <select id="nukebanSelect" onchange="renderInputRows()"></select>
       </div>
 
-      <div style="display:grid; grid-template-columns: 75px 85px 1fr 65px; gap:8px; font-size:11px; color:var(--text-muted); padding-bottom:4px;">
+     <div style="display:none;">
         <div>メンバー</div>
         <div>順位</div>
         <div style="text-align:right;">素点(千点単位)</div>
