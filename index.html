@@ -14,6 +14,7 @@
     --accent: #10b981;
     --accent-dark: #059669;
     --danger: #ef4444;
+    --warn: #f59e0b;
     --border: #323f4b;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -64,7 +65,7 @@
     padding: 14px;
     margin-bottom: 14px;
   }
-  .card-title { font-size: 15px; font-weight: 700; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+  .card-title { font-size: 15px; font-weight: 700; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 
   .mode-switch { display: flex; gap: 8px; margin-bottom: 12px; }
   .mode-btn {
@@ -135,6 +136,26 @@
     font-size: 13px;
     margin-top: 10px;
     display: none;
+  }
+  .check-banner {
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    margin-bottom: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .check-ok {
+    background: rgba(16, 185, 129, 0.12);
+    border: 1px solid rgba(16, 185, 129, 0.45);
+    color: #34d399;
+  }
+  .check-ng {
+    background: rgba(239, 68, 68, 0.15);
+    border: 1px solid var(--danger);
+    color: #fca5a5;
   }
 
   .btn {
@@ -273,7 +294,7 @@
       <div id="errorBox" class="error-box"></div>
 
       <button class="btn btn-primary" id="saveHanchanBtn" onclick="saveHanchan()">この半荘を記録する</button>
-      <p class="note">※2人（4人打ちは3人）の素点を入力すると、残り1人の点数と全員の順位が自動で入ります。同点時は必要に応じて順位を手動で変更してください。</p>
+      <p class="note">※2人（4人打ちは3人）の素点を入力すると、残り1人の点数と全員の順位が自動で入ります。1位の収支ptは2位以下の収支pt合計を反転（ゼロサム）して算出します。</p>
     </div>
 
     <!-- 当日のクイック集計 -->
@@ -296,6 +317,10 @@
         <div class="sub-tab" onclick="setSummaryPeriod('all', this)">通算合計</div>
       </div>
       <div id="periodLabel" style="font-size:13px; color:var(--accent); font-weight:700; margin-bottom:8px;"></div>
+      <div id="periodChipCheckBanner" class="check-banner check-ok">
+        <span>チップ全体バランス</span>
+        <span id="periodChipCheckText">合計 0枚（OK）</span>
+      </div>
       <div class="table-wrap">
         <table id="fullSummaryTable"></table>
       </div>
@@ -340,10 +365,14 @@
       <div class="card-title">
         <span>対局終了時 チップ増減精算（<span id="chipDateLabel"></span>）</span>
       </div>
+      <div id="chipInputCheckBanner" class="check-banner check-ok">
+        <span>入力チップ合計チェック</span>
+        <span id="chipInputSumText">合計 0枚（一致）</span>
+      </div>
       <p class="note" style="margin-top:0; margin-bottom:10px;">その日の終了時のチップ増減枚数（＋/−）を入力してください。全員の合計が「0枚」になる必要があります。</p>
       <div class="chip-grid" id="chipInputs"></div>
       <div id="chipErrorBox" class="error-box"></div>
-      <button class="btn btn-primary" onclick="saveChips()">この日のチップを保存</button>
+      <button class="btn btn-primary" id="saveChipsBtn" onclick="saveChips()">この日のチップを保存</button>
     </div>
   </div>
 
@@ -412,6 +441,9 @@
   let currentMode = 3;
   let currentPeriod = 'day';
   let isInitialSnapshot = true;
+
+  const okaUma3 = { 1: 20, 2: 10, 3: -30 };
+  const okaUma4 = { 1: 20, 2: 10, 3: 0, 4: -30 };
 
   function setSyncStatus(text, type = '') {
     const el = document.getElementById('syncStatus');
@@ -576,6 +608,31 @@
     container.innerHTML = html;
     onInputChanged(false);
   };
+
+  // 1位は2位以下の収支pt合計のマイナス（ゼロサム）で算出するヘルパー
+  function computeGamePtsZeroSum1st(mode, ranks, scores, activeIndices) {
+    const bonusMap = (mode === 3) ? okaUma3 : okaUma4;
+    const pts = [0, 0, 0, 0];
+    let firstIdx = -1;
+    let othersPtSum = 0;
+
+    activeIndices.forEach(i => {
+      if (ranks[i] === 1) {
+        firstIdx = i;
+      } else {
+        const sc = scores[i];
+        const bonus = bonusMap[ranks[i]];
+        const p = (sc - 40) + bonus;
+        pts[i] = p;
+        othersPtSum += p;
+      }
+    });
+
+    if (firstIdx !== -1) {
+      pts[firstIdx] = -othersPtSum;
+    }
+    return pts;
+  }
 
   window.onInputChanged = function(scoreTriggered = false) {
     const nukebanIdx = (currentMode === 3) ? parseInt(document.getElementById('nukebanSelect').value, 10) : -1;
@@ -757,14 +814,10 @@
       document.getElementById(`auto-score-${firstPlayerIdx}`).innerText = (calculatedFirstScore !== null) ? calculatedFirstScore : '自動';
     }
 
-    const okaUma3 = { 1: 20, 2: 10, 3: -30 };
-    const okaUma4 = { 1: 20, 2: 10, 3: 0, 4: -30 };
-
     if (!hasUnselectedRank && errors.length === 0 && allOthersEntered && firstPlayerIdx !== -1) {
+      const pts = computeGamePtsZeroSum1st(currentMode, ranks, finalScoresMap, activeIndices);
       activeIndices.forEach(i => {
-        const sc = finalScoresMap[i];
-        const bonus = (currentMode === 3) ? okaUma3[ranks[i]] : okaUma4[ranks[i]];
-        const pt = (sc - 40) + bonus;
+        const pt = pts[i];
         const ptEl = document.getElementById(`pt-${i}`);
         ptEl.innerText = (pt > 0 ? '+' : '') + pt;
         ptEl.className = 'pt-preview ' + (pt >= 0 ? 'plus' : 'minus');
@@ -792,13 +845,14 @@
   window.saveHanchan = async function() {
     const date = document.getElementById('targetDate').value;
     const nukebanIdx = (currentMode === 3) ? parseInt(document.getElementById('nukebanSelect').value, 10) : -1;
-    const okaUma3 = { 1: 20, 2: 10, 3: -30 };
-    const okaUma4 = { 1: 20, 2: 10, 3: 0, 4: -30 };
     const totalPool = (currentMode === 3) ? 105 : 140;
+    const activeIndices = [];
+    for (let i = 0; i < 4; i++) {
+      if (i !== nukebanIdx) activeIndices.push(i);
+    }
 
     let scores = [null, null, null, null];
     let ranks = [0, 0, 0, 0];
-    let pts = [0, 0, 0, 0];
     let firstIdx = -1;
     let otherSum = 0;
 
@@ -816,11 +870,7 @@
     }
     scores[firstIdx] = totalPool - otherSum;
 
-    for (let i = 0; i < 4; i++) {
-      if (i === nukebanIdx) continue;
-      const bonus = (currentMode === 3) ? okaUma3[ranks[i]] : okaUma4[ranks[i]];
-      pts[i] = (scores[i] - 40) + bonus;
-    }
+    const pts = computeGamePtsZeroSum1st(currentMode, ranks, scores, activeIndices);
 
     appData.games.unshift({
       id: Date.now(),
@@ -955,6 +1005,28 @@
     }).join('');
   }
 
+  function updateChipInputCheck() {
+    let sum = 0;
+    for (let i = 0; i < 4; i++) {
+      const el = document.getElementById(`chip-in-${i}`);
+      sum += parseInt(el?.value || '0', 10) || 0;
+    }
+    const banner = document.getElementById('chipInputCheckBanner');
+    const textEl = document.getElementById('chipInputSumText');
+    const saveBtn = document.getElementById('saveChipsBtn');
+    if (!banner || !textEl) return;
+
+    if (sum === 0) {
+      banner.className = 'check-banner check-ok';
+      textEl.innerText = '合計 0枚（±一致）';
+      if (saveBtn) saveBtn.disabled = false;
+    } else {
+      banner.className = 'check-banner check-ng';
+      textEl.innerText = `合計 ${sum > 0 ? '+' + sum : sum}枚（ズレあり・0枚必要）`;
+      if (saveBtn) saveBtn.disabled = true;
+    }
+  }
+
   function renderChipInputs() {
     const date = document.getElementById('targetDate').value;
     document.getElementById('chipDateLabel').innerText = date;
@@ -964,12 +1036,13 @@
       html += `
         <div class="chip-item">
           <span style="font-weight:700;">${appData.players[i]}</span>
-          <input type="number" id="chip-in-${i}" value="${savedChips[i]}" step="1">
+          <input type="number" id="chip-in-${i}" value="${savedChips[i]}" step="1" oninput="updateChipInputCheck()">
         </div>
       `;
     }
     document.getElementById('chipInputs').innerHTML = html;
     document.getElementById('chipErrorBox').style.display = 'none';
+    updateChipInputCheck();
   }
 
   window.saveChips = async function() {
@@ -1073,6 +1146,20 @@
       if (typeof t.from === 'number' && t.from >= 0 && t.from < 4) chipCounts[t.from] -= amt;
       if (typeof t.to === 'number' && t.to >= 0 && t.to < 4) chipCounts[t.to] += amt;
     });
+
+    // 期間全体のチップ＋/−合計チェック
+    const totalChipSum = chipCounts.reduce((acc, v) => acc + v, 0);
+    const chipBanner = document.getElementById('periodChipCheckBanner');
+    const chipCheckText = document.getElementById('periodChipCheckText');
+    if (chipBanner && chipCheckText) {
+      if (totalChipSum === 0) {
+        chipBanner.className = 'check-banner check-ok';
+        chipCheckText.innerText = '合計 0枚（±一致）';
+      } else {
+        chipBanner.className = 'check-banner check-ng';
+        chipCheckText.innerText = `合計 ${totalChipSum > 0 ? '+' + totalChipSum : totalChipSum}枚（±ズレあり！）`;
+      }
+    }
 
     let html = `<tr>
       <th>名前</th>
