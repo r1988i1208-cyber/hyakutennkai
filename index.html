@@ -599,7 +599,7 @@
             </select>
           </div>
           <div id="score-cell-${i}">
-            ${isOut ? '<input type="text" value="-" disabled style="text-align:center;">' : `<input type="number" id="score-${i}" step="1" placeholder="点数" oninput="onInputChanged(true)">`}
+            ${isOut ? '<input type="text" value="-" disabled style="text-align:center;">' : `<input type="number" id="score-${i}" step="1" placeholder="点数" onchange="onInputChanged(true)">`}
           </div>
           <div class="pt-preview" id="pt-${i}">-</div>
         </div>
@@ -703,7 +703,7 @@
         } else {
           const prevVal = (rawScores[i] !== null) ? rawScores[i] : '';
           if (!document.getElementById(`score-${i}`)) {
-            cell.innerHTML = `<input type="number" id="score-${i}" step="1" value="${prevVal}" placeholder="点数" oninput="onInputChanged(true)">`;
+            cell.innerHTML = `<input type="number" id="score-${i}" step="1" value="${prevVal}" placeholder="点数" onchange="onInputChanged(true)">`;
           }
         }
       });
@@ -724,7 +724,7 @@
       activeIndices.forEach(i => {
         const cell = document.getElementById(`score-cell-${i}`);
         if (!document.getElementById(`score-${i}`)) {
-          cell.innerHTML = `<input type="number" id="score-${i}" step="1" value="" placeholder="点数" oninput="onInputChanged(true)">`;
+          cell.innerHTML = `<input type="number" id="score-${i}" step="1" value="" placeholder="点数" onchange="onInputChanged(true)">`;
         }
         const rankSel = document.getElementById(`rank-${i}`);
         if (rankSel) rankSel.value = '';
@@ -773,7 +773,7 @@
         const existingInput = document.getElementById(`score-${i}`);
         const prevVal = existingInput ? existingInput.value : ((rawScores[i] !== null) ? rawScores[i] : '');
         if (!existingInput) {
-          cell.innerHTML = `<input type="number" id="score-${i}" step="1" value="${prevVal}" placeholder="素点" oninput="onInputChanged(true)">`;
+          cell.innerHTML = `<input type="number" id="score-${i}" step="1" value="${prevVal}" placeholder="素点" onchange="onInputChanged(true)">`;
         }
         const valStr = document.getElementById(`score-${i}`).value;
         if (valStr === '' || valStr === '-') {
