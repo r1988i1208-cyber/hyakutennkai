@@ -683,8 +683,9 @@
         autoIdx = emptyIndices[0];
         calculatedFirstScore = totalPool - enteredSum;
       } else if (emptyIndices.length === 0) {
+      const existingAuto = activeIndices.find(i => document.getElementById(`auto-score-${i}`));
         const currentFirst = activeIndices.find(i => parseInt(document.getElementById(`rank-${i}`).value, 10) === 1);
-        autoIdx = (currentFirst !== undefined) ? currentFirst : activeIndices[0];
+       autoIdx = (existingAuto !== undefined) ? existingAuto : ((currentFirst !== undefined) ? currentFirst : activeIndices[0]);
         const sumWithoutAuto = activeIndices.reduce((acc, idx) => idx === autoIdx ? acc : acc + rawScores[idx], 0);
         calculatedFirstScore = totalPool - sumWithoutAuto;
       }
