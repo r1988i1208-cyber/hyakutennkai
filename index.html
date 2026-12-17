@@ -773,7 +773,7 @@
         const existingInput = document.getElementById(`score-${i}`);
         const prevVal = existingInput ? existingInput.value : ((rawScores[i] !== null) ? rawScores[i] : '');
         if (!existingInput) {
-          cell.innerHTML = `<input type="number" id="score-${i}" step="1" value="${prevVal}" placeholder="素点" onchange="onInputChanged(true)">`;
+          cell.innerHTML = `<input type="number" id="score-${i}" step="1" value="${prevVal}" placeholder="素点" oninput="onInputChanged(true)">`;
         }
         const valStr = document.getElementById(`score-${i}`).value;
         if (valStr === '' || valStr === '-') {
