@@ -19,7 +19,7 @@
   }
   * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   body { background: var(--bg); color: var(--text); padding-bottom: 80px; font-size: 15px; }
-  
+
   header {
     background: var(--card);
     padding: 14px 16px;
@@ -100,7 +100,7 @@
   .player-row:last-child { border-bottom: none; }
   .player-row.disabled { opacity: 0.35; }
   .p-name { font-weight: 700; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  
+
   select, input[type="number"], input[type="text"], input[type="date"] {
     background: var(--card-sub);
     border: 1px solid var(--border);
@@ -294,10 +294,9 @@
       <div id="errorBox" class="error-box"></div>
 
       <button class="btn btn-primary" id="saveHanchanBtn" onclick="saveHanchan()">この半荘を記録する</button>
-      <p class="note">※2人（4人打ちは3人）の素点を入力すると、残り1人の点数と全員の順位が自動で入ります。1位の収支ptは2位以下の収支pt合計を反転（ゼロサム）して算出します。</p>
+      <p class="note">※2人（4人打ちは3人）の素点を入力すると、残り1人の点数と全員の順位が自動で入ります。入力中は順位が確定せず、入力確定（欄から抜ける・Enter）で反映されます。</p>
     </div>
 
-    <!-- 当日のクイック集計 -->
     <div class="card">
       <div class="card-title">
         <span id="todaySummaryTitle">選択日の暫定合計（半荘のみ）</span>
@@ -327,7 +326,6 @@
       <p class="note">※1pt（1,000点）＝100円換算／チップ1枚＝5,000点（5pt）換算。チップ移動は戦績（トップ率・平均順位）には反映されず、総合計ptと金額にのみ合算されます。</p>
     </div>
 
-    <!-- 途中補充・10枚単位チップ移動 -->
     <div class="card">
       <div class="card-title">
         <span>チップ移動（10枚単位・1枚5pt換算）</span>
@@ -360,7 +358,6 @@
       <div id="chipTransferList"></div>
     </div>
 
-    <!-- 対局終了時 チップ精算 -->
     <div class="card">
       <div class="card-title">
         <span>対局終了時 チップ増減精算（<span id="chipDateLabel"></span>）</span>
@@ -440,7 +437,8 @@
 
   let currentMode = 3;
   let currentPeriod = 'day';
-  let isInitialSnapshot = true;
+  let autoScoreIdx = null;
+  let manualRankOverride = false;
 
   const okaUma3 = { 1: 20, 2: 10, 3: -30 };
   const okaUma4 = { 1: 20, 2: 10, 3: 0, 4: -30 };
@@ -528,7 +526,6 @@
           refreshAllUI();
           setSyncStatus('リアルタイム同期中', 'ok');
         }
-        isInitialSnapshot = false;
       }, (err) => {
         console.error('Firestore監視エラー:', err);
         setSyncStatus('接続エラー（ルールを確認）', 'err');
@@ -559,6 +556,8 @@
 
   window.setMode = function(mode) {
     currentMode = mode;
+    autoScoreIdx = null;
+    manualRankOverride = false;
     document.getElementById('btn-mode-3').classList.toggle('active', mode === 3);
     document.getElementById('btn-mode-4').classList.toggle('active', mode === 4);
     document.getElementById('nukeban-area').style.display = (mode === 3) ? 'block' : 'none';
@@ -573,43 +572,47 @@
   }
 
   window.renderInputRows = function() {
+    autoScoreIdx = null;
+    manualRankOverride = false;
     const container = document.getElementById('playerInputs');
     const nukebanIdx = (currentMode === 3) ? parseInt(document.getElementById('nukebanSelect').value, 10) : -1;
+
+    const rankOptions = currentMode === 3
+      ? `<option value="" selected>-</option>
+         <option value="1">1位</option>
+         <option value="2">2位</option>
+         <option value="3">3位</option>`
+      : `<option value="" selected>-</option>
+         <option value="1">1位</option>
+         <option value="2">2位</option>
+         <option value="3">3位</option>
+         <option value="4">4位</option>`;
 
     let html = '';
     for (let i = 0; i < 4; i++) {
       const isOut = (i === nukebanIdx);
-      const rankOptions = currentMode === 3
-        ? `<option value="" selected>-</option>
-           <option value="1">1位</option>
-           <option value="2">2位</option>
-           <option value="3">3位</option>`
-        : `<option value="" selected>-</option>
-           <option value="1">1位</option>
-           <option value="2">2位</option>
-           <option value="3">3位</option>
-           <option value="4">4位</option>`;
-
       html += `
         <div class="player-row ${isOut ? 'disabled' : ''}" id="row-${i}">
           <div class="p-name">${appData.players[i]}</div>
           <div>
-            <select id="rank-${i}" ${isOut ? 'disabled' : ''} onchange="onInputChanged(false)">
+            <select id="rank-${i}" ${isOut ? 'disabled' : ''} onchange="onRankChanged()">
               ${isOut ? '<option value="0">抜け</option>' : rankOptions}
             </select>
           </div>
           <div id="score-cell-${i}">
-            ${isOut ? '<input type="text" value="-" disabled style="text-align:center;">' : `<input type="number" id="score-${i}" step="1" placeholder="点数" oninput="onInputChanged(true)">`}
+            ${isOut
+              ? '<input type="text" value="-" disabled style="text-align:center;">'
+              : `<input type="number" id="score-${i}" step="1" placeholder="点数" oninput="onScoreTyping()" onchange="onScoreCommitted()" onkeydown="if(event.key==='Enter'){this.blur();}">`
+            }
           </div>
           <div class="pt-preview" id="pt-${i}">-</div>
         </div>
       `;
     }
     container.innerHTML = html;
-    onInputChanged(false);
+    recalculateBoard(false);
   };
 
-  // 1位は2位以下の収支pt合計のマイナス（ゼロサム）で算出するヘルパー
   function computeGamePtsZeroSum1st(mode, ranks, scores, activeIndices) {
     const bonusMap = (mode === 3) ? okaUma3 : okaUma4;
     const pts = [0, 0, 0, 0];
@@ -634,200 +637,183 @@
     return pts;
   }
 
-  window.onInputChanged = function(scoreTriggered = false) {
-    const nukebanIdx = (currentMode === 3) ? parseInt(document.getElementById('nukebanSelect').value, 10) : -1;
-    const activeIndices = [];
-    for (let i = 0; i < 4; i++) {
-      if (i !== nukebanIdx) activeIndices.push(i);
+  function ensureScoreInput(i, value = '') {
+    const cell = document.getElementById(`score-cell-${i}`);
+    if (!cell) return null;
+    let inp = document.getElementById(`score-${i}`);
+    if (!inp) {
+      cell.innerHTML = `<input type="number" id="score-${i}" step="1" value="${value}" placeholder="点数" oninput="onScoreTyping()" onchange="onScoreCommitted()" onkeydown="if(event.key==='Enter'){this.blur();}">`;
+      inp = document.getElementById(`score-${i}`);
     }
+    return inp;
+  }
 
-    const totalPool = (currentMode === 3) ? 105 : 140;
+  function ensureAutoDiv(i, text = '自動') {
+    const cell = document.getElementById(`score-cell-${i}`);
+    if (!cell) return null;
+    let div = document.getElementById(`auto-score-${i}`);
+    if (!div) {
+      cell.innerHTML = `<div class="auto-score" id="auto-score-${i}">${text}</div>`;
+      div = document.getElementById(`auto-score-${i}`);
+    } else {
+      div.innerText = text;
+    }
+    return div;
+  }
 
-    const rawScores = {};
+  // 入力中は DOM を壊さず、保存ボタンの有効状態だけ軽く更新
+  window.onScoreTyping = function() {
+    const nukebanIdx = (currentMode === 3) ? parseInt(document.getElementById('nukebanSelect').value, 10) : -1;
+    const activeIndices = [0, 1, 2, 3].filter(i => i !== nukebanIdx);
+    const neededForAuto = activeIndices.length - 1;
+
     let enteredCount = 0;
-    let enteredSum = 0;
-    let hasInvalidNumber = false;
-
+    let hasInvalid = false;
     activeIndices.forEach(i => {
       const inp = document.getElementById(`score-${i}`);
-      const autoDiv = document.getElementById(`auto-score-${i}`);
-      let valStr = '';
-      if (inp) {
-        valStr = inp.value.trim();
-      } else if (autoDiv && !isNaN(parseInt(autoDiv.innerText, 10))) {
-        valStr = autoDiv.innerText.trim();
-      }
+      if (!inp) return;
+      const v = inp.value.trim();
+      if (v === '' || v === '-') return;
+      if (isNaN(parseInt(v, 10))) hasInvalid = true;
+      else enteredCount++;
+    });
 
-      if (valStr === '' || valStr === '-') {
-        rawScores[i] = null;
+    const saveBtn = document.getElementById('saveHanchanBtn');
+    const errBox = document.getElementById('errorBox');
+    if (hasInvalid) {
+      errBox.style.display = 'block';
+      errBox.innerText = '素点は整数で入力してください。';
+      saveBtn.disabled = true;
+      return;
+    }
+    // まだ入力途中ならエラー表示を消してボタンだけ無効化
+    if (autoScoreIdx === null && enteredCount < neededForAuto) {
+      errBox.style.display = 'none';
+      saveBtn.disabled = true;
+    }
+  };
+
+  // 確定（blur / Enter / change）時に自動計算と順位反映を行う
+  window.onScoreCommitted = function() {
+    recalculateBoard(true);
+  };
+
+  window.onRankChanged = function() {
+    manualRankOverride = true;
+    recalculateBoard(false);
+  };
+
+  function recalculateBoard(allowAutoAssign) {
+    const nukebanIdx = (currentMode === 3) ? parseInt(document.getElementById('nukebanSelect').value, 10) : -1;
+    const activeIndices = [0, 1, 2, 3].filter(i => i !== nukebanIdx);
+    const totalPool = (currentMode === 3) ? 105 : 140;
+    const neededForAuto = activeIndices.length - 1;
+
+    const scoresMap = {};
+    const emptyIndices = [];
+    let hasInvalid = false;
+
+    activeIndices.forEach(i => {
+      if (i === autoScoreIdx) return;
+      const inp = document.getElementById(`score-${i}`);
+      const raw = inp ? inp.value.trim() : '';
+      if (raw === '' || raw === '-') {
+        emptyIndices.push(i);
       } else {
-        const num = parseInt(valStr, 10);
+        const num = parseInt(raw, 10);
         if (isNaN(num)) {
-          hasInvalidNumber = true;
-          rawScores[i] = null;
+          hasInvalid = true;
+          emptyIndices.push(i);
         } else {
-          rawScores[i] = num;
-          enteredCount++;
-          enteredSum += num;
+          scoresMap[i] = num;
         }
       }
     });
 
-    const neededForAuto = activeIndices.length - 1;
-    let autoIdx = -1;
-    let calculatedFirstScore = null;
+    const enteredCount = Object.keys(scoresMap).length;
 
-    if (!hasInvalidNumber && enteredCount === neededForAuto) {
-      const emptyIndices = activeIndices.filter(i => rawScores[i] === null);
-      if (emptyIndices.length === 1) {
-        autoIdx = emptyIndices[0];
-        calculatedFirstScore = totalPool - enteredSum;
-      } else if (emptyIndices.length === 0) {
-      const existingAuto = activeIndices.find(i => document.getElementById(`auto-score-${i}`));
-        const currentFirst = activeIndices.find(i => parseInt(document.getElementById(`rank-${i}`).value, 10) === 1);
-       autoIdx = (existingAuto !== undefined) ? existingAuto : ((currentFirst !== undefined) ? currentFirst : activeIndices[0]);
-        const sumWithoutAuto = activeIndices.reduce((acc, idx) => idx === autoIdx ? acc : acc + rawScores[idx], 0);
-        calculatedFirstScore = totalPool - sumWithoutAuto;
+    // 必要人数が揃ったら残り1人を自動枠にする
+    if (allowAutoAssign && !hasInvalid && autoScoreIdx === null && enteredCount === neededForAuto && emptyIndices.length === 1) {
+      autoScoreIdx = emptyIndices[0];
+    }
+
+    // 入力が足りなくなったら自動枠を解除して元に戻す
+    if (autoScoreIdx !== null && enteredCount < neededForAuto) {
+      const prevAutoEl = document.getElementById(`auto-score-${autoScoreIdx}`);
+      const prevVal = prevAutoEl && !isNaN(parseInt(prevAutoEl.innerText, 10)) ? prevAutoEl.innerText : '';
+      ensureScoreInput(autoScoreIdx, prevVal);
+      autoScoreIdx = null;
+      if (!manualRankOverride) {
+        activeIndices.forEach(i => {
+          const sel = document.getElementById(`rank-${i}`);
+          if (sel) sel.value = '';
+        });
       }
     }
 
-    if (scoreTriggered && autoIdx !== -1 && calculatedFirstScore !== null) {
-      activeIndices.forEach(i => {
-        const cell = document.getElementById(`score-cell-${i}`);
-        if (i === autoIdx) {
-          if (!document.getElementById(`auto-score-${i}`)) {
-            cell.innerHTML = `<div class="auto-score" id="auto-score-${i}">${calculatedFirstScore}</div>`;
-          } else {
-            document.getElementById(`auto-score-${i}`).innerText = calculatedFirstScore;
-          }
-        } else {
-          const prevVal = (rawScores[i] !== null) ? rawScores[i] : '';
-          if (!document.getElementById(`score-${i}`)) {
-            cell.innerHTML = `<input type="number" id="score-${i}" step="1" value="${prevVal}" placeholder="点数" oninput="onInputChanged(true)">`;
-          }
-        }
-      });
+    let autoScoreValue = null;
+    if (autoScoreIdx !== null && !hasInvalid && enteredCount === neededForAuto) {
+      const sumEntered = Object.values(scoresMap).reduce((a, b) => a + b, 0);
+      autoScoreValue = totalPool - sumEntered;
+      scoresMap[autoScoreIdx] = autoScoreValue;
+      ensureAutoDiv(autoScoreIdx, String(autoScoreValue));
 
-      const rankingList = activeIndices.map(i => ({
-        idx: i,
-        score: (i === autoIdx) ? calculatedFirstScore : rawScores[i]
-      })).sort((a, b) => {
-        if (b.score !== a.score) return b.score - a.score;
-        return a.idx - b.idx;
-      });
-
-      rankingList.forEach((item, pos) => {
-        const rankSel = document.getElementById(`rank-${item.idx}`);
-        if (rankSel) rankSel.value = String(pos + 1);
-      });
-    } else if (scoreTriggered && enteredCount < neededForAuto) {
-      activeIndices.forEach(i => {
-        const cell = document.getElementById(`score-cell-${i}`);
-        if (!document.getElementById(`score-${i}`)) {
-          cell.innerHTML = `<input type="number" id="score-${i}" step="1" value="" placeholder="点数" oninput="onInputChanged(true)">`;
-        }
-        const rankSel = document.getElementById(`rank-${i}`);
-        if (rankSel) rankSel.value = '';
-      });
+      if (!manualRankOverride) {
+        const ranking = activeIndices
+          .map(i => ({ idx: i, score: scoresMap[i] }))
+          .sort((a, b) => (b.score !== a.score ? b.score - a.score : a.idx - b.idx));
+        ranking.forEach((item, pos) => {
+          const sel = document.getElementById(`rank-${item.idx}`);
+          if (sel) sel.value = String(pos + 1);
+        });
+      }
     }
 
     const ranks = [0, 0, 0, 0];
     let hasUnselectedRank = false;
-    for (let i = 0; i < 4; i++) {
-      if (i === nukebanIdx) {
-        ranks[i] = 0;
-        document.getElementById(`pt-${i}`).innerText = '-';
-        document.getElementById(`pt-${i}`).className = 'pt-preview';
-      } else {
-        const rVal = document.getElementById(`rank-${i}`).value;
-        if (rVal === '') {
-          ranks[i] = 0;
-          hasUnselectedRank = true;
-        } else {
-          ranks[i] = parseInt(rVal, 10);
-        }
-      }
-    }
-
-    const activeRanks = activeIndices.map(i => ranks[i]).filter(r => r > 0);
-    const uniqueRanks = new Set(activeRanks);
-    let errors = [];
-    if (!hasUnselectedRank && uniqueRanks.size !== activeIndices.length) {
-      errors.push('順位が重複しています。1位〜' + currentMode + '位を正しく選択してください。');
-    }
-
-    let firstPlayerIdx = -1;
-    let otherScoresSum = 0;
-    let allOthersEntered = true;
-    let otherScores = [];
-    let finalScoresMap = {};
-
     activeIndices.forEach(i => {
-      const cell = document.getElementById(`score-cell-${i}`);
-      if (!hasUnselectedRank && ranks[i] === 1 && uniqueRanks.size === activeIndices.length) {
-        firstPlayerIdx = i;
-        if (!document.getElementById(`auto-score-${i}`)) {
-          cell.innerHTML = `<div class="auto-score" id="auto-score-${i}">自動</div>`;
-        }
-      } else {
-        const existingInput = document.getElementById(`score-${i}`);
-        const prevVal = existingInput ? existingInput.value : ((rawScores[i] !== null) ? rawScores[i] : '');
-        if (!existingInput) {
-          cell.innerHTML = `<input type="number" id="score-${i}" step="1" value="${prevVal}" placeholder="素点" oninput="onInputChanged(true)">`;
-        }
-        const valStr = document.getElementById(`score-${i}`).value;
-        if (valStr === '' || valStr === '-') {
-          allOthersEntered = false;
-        } else {
-          const val = parseInt(valStr, 10);
-          if (isNaN(val)) {
-            allOthersEntered = false;
-          } else {
-            otherScoresSum += val;
-            finalScoresMap[i] = val;
-            if (ranks[i] > 0) {
-              otherScores.push({ idx: i, rank: ranks[i], score: val });
-            }
-          }
-        }
-      }
+      const rVal = document.getElementById(`rank-${i}`)?.value || '';
+      if (rVal === '') hasUnselectedRank = true;
+      else ranks[i] = parseInt(rVal, 10);
     });
 
-    let finalFirstScore = null;
-    if (!hasUnselectedRank && firstPlayerIdx !== -1 && allOthersEntered && errors.length === 0) {
-      finalFirstScore = totalPool - otherScoresSum;
-      finalScoresMap[firstPlayerIdx] = finalFirstScore;
-      document.getElementById(`auto-score-${firstPlayerIdx}`).innerText = finalFirstScore;
+    const errors = [];
+    if (hasInvalid) errors.push('素点は整数で入力してください。');
 
-      otherScores.forEach(o => {
-        if (finalFirstScore < o.score) {
-          errors.push(`1位（${finalFirstScore}）が${o.rank}位（${o.score}）より低くなっています。点数を確認してください。`);
-        }
-      });
-
-      otherScores.sort((a, b) => a.rank - b.rank);
-      for (let k = 0; k < otherScores.length - 1; k++) {
-        if (otherScores[k].score < otherScores[k+1].score) {
-          errors.push(`${otherScores[k].rank}位（${otherScores[k].score}）が${otherScores[k+1].rank}位（${otherScores[k+1].score}）より低くなっています。`);
-        }
-      }
-    } else if (firstPlayerIdx !== -1) {
-      document.getElementById(`auto-score-${firstPlayerIdx}`).innerText = (calculatedFirstScore !== null) ? calculatedFirstScore : '自動';
+    const activeRanks = activeIndices.map(i => ranks[i]).filter(r => r > 0);
+    if (!hasUnselectedRank && new Set(activeRanks).size !== activeIndices.length) {
+      errors.push(`順位が重複しています。1位〜${currentMode}位を正しく選択してください。`);
     }
 
-    if (!hasUnselectedRank && errors.length === 0 && allOthersEntered && firstPlayerIdx !== -1) {
-      const pts = computeGamePtsZeroSum1st(currentMode, ranks, finalScoresMap, activeIndices);
+    const allScoresReady = !hasInvalid && activeIndices.every(i => typeof scoresMap[i] === 'number' && !Number.isNaN(scoresMap[i]));
+
+    if (allScoresReady && errors.length === 0) {
+      const ordered = activeIndices
+        .map(i => ({ idx: i, rank: ranks[i], score: scoresMap[i] }))
+        .sort((a, b) => a.rank - b.rank);
+      for (let k = 0; k < ordered.length - 1; k++) {
+        if (ordered[k].rank > 0 && ordered[k + 1].rank > 0 && ordered[k].score < ordered[k + 1].score) {
+          errors.push(`${ordered[k].rank}位（${ordered[k].score}）が${ordered[k + 1].rank}位（${ordered[k + 1].score}）より低くなっています。`);
+        }
+      }
+    }
+
+    const firstIdx = activeIndices.find(i => ranks[i] === 1);
+    if (!hasUnselectedRank && errors.length === 0 && allScoresReady && firstIdx !== undefined) {
+      const pts = computeGamePtsZeroSum1st(currentMode, ranks, scoresMap, activeIndices);
       activeIndices.forEach(i => {
-        const pt = pts[i];
         const ptEl = document.getElementById(`pt-${i}`);
-        ptEl.innerText = (pt > 0 ? '+' : '') + pt;
-        ptEl.className = 'pt-preview ' + (pt >= 0 ? 'plus' : 'minus');
+        const p = pts[i];
+        ptEl.innerText = (p > 0 ? '+' : '') + p;
+        ptEl.className = 'pt-preview ' + (p >= 0 ? 'plus' : 'minus');
       });
     } else {
       activeIndices.forEach(i => {
         const ptEl = document.getElementById(`pt-${i}`);
-        ptEl.innerText = '-';
-        ptEl.className = 'pt-preview';
+        if (ptEl) {
+          ptEl.innerText = '-';
+          ptEl.className = 'pt-preview';
+        }
       });
     }
 
@@ -839,47 +825,54 @@
       saveBtn.disabled = true;
     } else {
       errBox.style.display = 'none';
-      saveBtn.disabled = hasUnselectedRank || !allOthersEntered || firstPlayerIdx === -1;
+      saveBtn.disabled = hasUnselectedRank || !allScoresReady || firstIdx === undefined;
     }
-  };
+  }
 
   window.saveHanchan = async function() {
+    recalculateBoard(true);
+    const saveBtn = document.getElementById('saveHanchanBtn');
+    if (saveBtn.disabled) return;
+
     const date = document.getElementById('targetDate').value;
     const nukebanIdx = (currentMode === 3) ? parseInt(document.getElementById('nukebanSelect').value, 10) : -1;
     const totalPool = (currentMode === 3) ? 105 : 140;
-    const activeIndices = [];
-    for (let i = 0; i < 4; i++) {
-      if (i !== nukebanIdx) activeIndices.push(i);
-    }
+    const activeIndices = [0, 1, 2, 3].filter(i => i !== nukebanIdx);
 
-    let scores = [null, null, null, null];
-    let ranks = [0, 0, 0, 0];
+    const scores = [null, null, null, null];
+    const ranks = [0, 0, 0, 0];
     let firstIdx = -1;
     let otherSum = 0;
 
-    for (let i = 0; i < 4; i++) {
-      if (i === nukebanIdx) continue;
+    for (const i of activeIndices) {
       const r = parseInt(document.getElementById(`rank-${i}`).value, 10);
       ranks[i] = r;
-      if (r === 1) {
-        firstIdx = i;
-      } else {
-        const sc = parseInt(document.getElementById(`score-${i}`).value, 10);
-        scores[i] = sc;
-        otherSum += sc;
+      if (i === autoScoreIdx) {
+        continue;
       }
+      const sc = parseInt(document.getElementById(`score-${i}`).value, 10);
+      scores[i] = sc;
+      if (r !== 1) otherSum += sc;
     }
-    scores[firstIdx] = totalPool - otherSum;
+
+    if (firstIdx === -1) {
+      firstIdx = activeIndices.find(i => ranks[i] === 1);
+    }
+    if (autoScoreIdx !== null) {
+      scores[autoScoreIdx] = totalPool - activeIndices.reduce((acc, i) => (i === autoScoreIdx ? acc : acc + (scores[i] || 0)), 0);
+    } else if (firstIdx !== -1 && scores[firstIdx] === null) {
+      scores[firstIdx] = totalPool - otherSum;
+    }
 
     const pts = computeGamePtsZeroSum1st(currentMode, ranks, scores, activeIndices);
 
     appData.games.unshift({
       id: Date.now(),
-      date: date,
+      date,
       mode: currentMode,
-      scores: scores,
-      ranks: ranks,
-      pts: pts
+      scores,
+      ranks,
+      pts
     });
 
     await saveDataToCloud();
@@ -961,10 +954,10 @@
 
     appData.chipTransfers.unshift({
       id: Date.now(),
-      date: date,
+      date,
       from: fromIdx,
       to: toIdx,
-      amount: amount
+      amount
     });
 
     await saveDataToCloud();
@@ -1058,7 +1051,7 @@
     const errBox = document.getElementById('chipErrorBox');
     if (sum !== 0) {
       errBox.style.display = 'block';
-      errBox.innerText = `チップの合計が ${sum > 0 ? '+'+sum : sum} 枚です。全員の合計が「0枚」になるように入力してください。`;
+      errBox.innerText = `チップの合計が ${sum > 0 ? '+' + sum : sum} 枚です。全員の合計が「0枚」になるように入力してください。`;
       return;
     }
     errBox.style.display = 'none';
@@ -1148,7 +1141,6 @@
       if (typeof t.to === 'number' && t.to >= 0 && t.to < 4) chipCounts[t.to] += amt;
     });
 
-    // 期間全体のチップ＋/−合計チェック
     const totalChipSum = chipCounts.reduce((acc, v) => acc + v, 0);
     const chipBanner = document.getElementById('periodChipCheckBanner');
     const chipCheckText = document.getElementById('periodChipCheckText');
@@ -1187,7 +1179,7 @@
         <td>${rentaiRate}<br><span style="font-size:10px;color:var(--text-muted);">${top2Counts[i]}回</span></td>
         <td>${lastRate}<br><span style="font-size:10px;color:var(--text-muted);">${lastCounts[i]}回</span></td>
         <td><b>${avgRank}</b></td>
-        <td class="${tCls} total-col">${total > 0 ? '+' : ''}${total}<br><span style="font-size:10px;font-weight:700;">${formatYen(total)}</span><br><span style="font-size:10px;font-weight:400;color:var(--text-muted);">C:${chipCounts[i]>0?'+':''}${chipCounts[i]}</span></td>
+        <td class="${tCls} total-col">${total > 0 ? '+' : ''}${total}<br><span style="font-size:10px;font-weight:700;">${formatYen(total)}</span><br><span style="font-size:10px;font-weight:400;color:var(--text-muted);">C:${chipCounts[i] > 0 ? '+' : ''}${chipCounts[i]}</span></td>
       </tr>`;
     }
     document.getElementById('fullSummaryTable').innerHTML = html;
@@ -1209,7 +1201,7 @@
         return `<div class="h-cell">
           <div style="font-size:11px;color:var(--text-muted);">${g.ranks[i]}位 ${appData.players[i]}</div>
           <div style="font-size:11px;">素:${g.scores[i]}</div>
-          <div class="${cls}" style="font-weight:700;">${g.pts[i]>0?'+':''}${g.pts[i]}</div>
+          <div class="${cls}" style="font-weight:700;">${g.pts[i] > 0 ? '+' : ''}${g.pts[i]}</div>
         </div>`;
       }).join('');
 
@@ -1236,7 +1228,7 @@
     const div = document.getElementById('nameSettings');
     div.innerHTML = appData.players.map((p, i) => `
       <div>
-        <label style="font-size:11px;color:var(--text-muted);">メンバー${i+1}</label>
+        <label style="font-size:11px;color:var(--text-muted);">メンバー${i + 1}</label>
         <input type="text" id="pname-${i}" value="${p}">
       </div>
     `).join('');
