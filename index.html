@@ -724,7 +724,7 @@
       activeIndices.forEach(i => {
         const cell = document.getElementById(`score-cell-${i}`);
         if (!document.getElementById(`score-${i}`)) {
-          cell.innerHTML = `<input type="number" id="score-${i}" step="1" value="" placeholder="点数" onchange="onInputChanged(true)">`;
+          cell.innerHTML = `<input type="number" id="score-${i}" step="1" value="" placeholder="点数" oninput="onInputChanged(true)">`;
         }
         const rankSel = document.getElementById(`rank-${i}`);
         if (rankSel) rankSel.value = '';
