@@ -250,7 +250,80 @@
   .sub-tab { flex: 1; padding: 7px; text-align: center; background: var(--card-sub); border-radius: 6px; font-size: 12px; font-weight: 700; color: var(--text-muted); cursor: pointer; }
   .sub-tab.active { background: var(--accent-dark); color: #fff; }
   .note { font-size: 12px; color: var(--text-muted); margin-top: 6px; line-height: 1.4; }
-  .manual-link { font-size: 12px; color: var(--accent); text-decoration: none; font-weight: 700; }
+  .manual-link {
+    font-size: 12px;
+    color: var(--accent);
+    background: var(--card-sub);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+    text-decoration: none;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  /* マニュアルモーダル（iframe内蔵） */
+  .manual-modal[hidden] { display: none; }
+  .manual-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+  }
+  .manual-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.72);
+  }
+  .manual-dialog {
+    position: relative;
+    z-index: 1;
+    width: min(920px, 100%);
+    height: min(86vh, 800px);
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  }
+  .manual-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    background: var(--card-sub);
+    border-bottom: 1px solid var(--border);
+    font-weight: 700;
+    font-size: 14px;
+  }
+  .manual-actions { display: flex; gap: 8px; align-items: center; }
+  .manual-actions a,
+  .manual-actions button {
+    color: var(--text);
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .manual-dialog iframe {
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: var(--bg);
+    -webkit-overflow-scrolling: touch;
+  }
 </style>
 </head>
 <body>
@@ -261,7 +334,7 @@
     <div id="syncStatus" class="sync-status">Firestore接続中...</div>
   </div>
   <div style="display:flex; align-items:center; gap:8px;">
-    <a class="manual-link" href="./manual.html">マニュアル</a>
+    <button type="button" class="manual-link" id="openManualBtn" onclick="openManualModal()">マニュアル</button>
     <input type="date" id="targetDate" style="width: auto; padding: 4px 8px; font-size: 13px;">
   </div>
 </header>
@@ -417,6 +490,48 @@
 
 </div>
 
+<!-- 操作マニュアルモーダル（iframe内蔵） -->
+<div id="manualModal" class="manual-modal" role="dialog" aria-modal="true" aria-label="操作マニュアル" hidden>
+  <div class="manual-backdrop" onclick="closeManualModal()"></div>
+  <div class="manual-dialog">
+    <div class="manual-header">
+      <span>操作マニュアル</span>
+      <div class="manual-actions">
+        <a href="./manual.html" target="_blank" rel="noopener">別タブで開く</a>
+        <button type="button" onclick="closeManualModal()" aria-label="閉じる">×</button>
+      </div>
+    </div>
+    <iframe id="manualFrame" src="" title="操作マニュアル"></iframe>
+  </div>
+</div>
+
+<script>
+  window.openManualModal = function() {
+    const modal = document.getElementById('manualModal');
+    const frame = document.getElementById('manualFrame');
+    if (!modal || !frame) return;
+    if (!frame.getAttribute('src')) {
+      frame.setAttribute('src', './manual.html');
+    }
+    modal.hidden = false;
+    document.body.style.overflow = 'hidden';
+  };
+
+  window.closeManualModal = function() {
+    const modal = document.getElementById('manualModal');
+    if (!modal) return;
+    modal.hidden = true;
+    document.body.style.overflow = '';
+  };
+
+  document.addEventListener('keydown', (e) => {
+    const modal = document.getElementById('manualModal');
+    if (e.key === 'Escape' && modal && !modal.hidden) {
+      closeManualModal();
+    }
+  });
+</script>
+
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
   import { getFirestore, doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
@@ -467,7 +582,6 @@
   const okaUma3 = { 1: 20, 2: 10, 3: -30 };
   const okaUma4 = { 1: 20, 2: 10, 3: 0, 4: -30 };
 
-  // 朝6時区切りの営業日（0:00〜5:59は前日扱い、6:00に当日へ切り替え）
   function getBusinessDate(cutoffHour = 6) {
     const d = new Date(Date.now() - cutoffHour * 60 * 60 * 1000);
     const y = d.getFullYear();
@@ -623,7 +737,6 @@
     renderInputRows();
   };
 
-  // 不在者変更時にFirestoreへ共有保存（＋localStorage控え）
   window.onAbsentChanged = async function() {
     const sel = document.getElementById('nukebanSelect');
     if (!sel) return;
