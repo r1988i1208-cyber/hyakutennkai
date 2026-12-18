@@ -67,6 +67,29 @@
   }
   .card-title { font-size: 15px; font-weight: 700; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 
+  .status-badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+  }
+  .status-saved {
+    background: rgba(16, 185, 129, 0.15);
+    border-color: rgba(16, 185, 129, 0.5);
+    color: #34d399;
+  }
+  .status-dirty {
+    background: rgba(245, 158, 11, 0.16);
+    border-color: rgba(245, 158, 11, 0.55);
+    color: #fbbf24;
+  }
+  .status-empty {
+    background: rgba(154, 165, 177, 0.14);
+    border-color: rgba(154, 165, 177, 0.35);
+    color: var(--text-muted);
+  }
+
   .mode-switch { display: flex; gap: 8px; margin-bottom: 12px; }
   .mode-btn {
     flex: 1;
@@ -343,6 +366,7 @@
     <div class="card">
       <div class="card-title">
         <span>対局終了時 チップ増減精算（<span id="chipDateLabel"></span>）</span>
+        <span id="chipSaveStatusBadge" class="status-badge status-empty">未入力</span>
       </div>
       <div id="chipInputCheckBanner" class="check-banner check-ok">
         <span>入力チップ合計チェック</span>
@@ -1004,25 +1028,61 @@
     }).join('');
   }
 
-  function updateChipInputCheck() {
-    let sum = 0;
+  function getCurrentChipInputValues() {
+    const vals = [];
     for (let i = 0; i < 4; i++) {
       const el = document.getElementById(`chip-in-${i}`);
-      sum += parseInt(el?.value || '0', 10) || 0;
+      vals.push(parseInt(el?.value || '0', 10) || 0);
     }
+    return vals;
+  }
+
+  function updateChipInputCheck() {
+    const date = getActiveDate();
+    const vals = getCurrentChipInputValues();
+    const sum = vals.reduce((acc, v) => acc + v, 0);
+
     const banner = document.getElementById('chipInputCheckBanner');
     const textEl = document.getElementById('chipInputSumText');
     const saveBtn = document.getElementById('saveChipsBtn');
-    if (!banner || !textEl) return;
+    const badge = document.getElementById('chipSaveStatusBadge');
+    if (!banner || !textEl || !saveBtn) return;
+
+    const saved = Array.isArray(appData.chips?.[date]) ? appData.chips[date] : null;
+    const isDirty = saved
+      ? vals.some((v, idx) => v !== (Number(saved[idx]) || 0))
+      : vals.some(v => v !== 0);
 
     if (sum === 0) {
       banner.className = 'check-banner check-ok';
       textEl.innerText = '合計 0枚（±一致）';
-      if (saveBtn) saveBtn.disabled = false;
     } else {
       banner.className = 'check-banner check-ng';
       textEl.innerText = `合計 ${sum > 0 ? '+' + sum : sum}枚（ズレあり・0枚必要）`;
-      if (saveBtn) saveBtn.disabled = true;
+    }
+
+    if (badge) {
+      if (!saved) {
+        badge.className = isDirty ? 'status-badge status-dirty' : 'status-badge status-empty';
+        badge.innerText = isDirty ? '未保存の変更あり' : '未入力';
+      } else if (isDirty) {
+        badge.className = 'status-badge status-dirty';
+        badge.innerText = '未保存の変更あり';
+      } else {
+        badge.className = 'status-badge status-saved';
+        badge.innerText = '確定済み';
+      }
+    }
+
+    if (sum !== 0) {
+      saveBtn.disabled = true;
+      saveBtn.innerText = '合計0枚にすると保存できます';
+    } else if (saved && !isDirty) {
+      saveBtn.disabled = true;
+      saveBtn.innerText = '確定済み（保存不要）';
+    } else {
+      saveBtn.disabled = false;
+      saveBtn.innerText = 'この日のチップを保存';
     }
   }
 
@@ -1046,13 +1106,8 @@
 
   window.saveChips = async function() {
     const date = getActiveDate();
-    const vals = [];
-    let sum = 0;
-    for (let i = 0; i < 4; i++) {
-      const v = parseInt(document.getElementById(`chip-in-${i}`).value || '0', 10);
-      vals.push(v);
-      sum += v;
-    }
+    const vals = getCurrentChipInputValues();
+    const sum = vals.reduce((acc, v) => acc + v, 0);
     const errBox = document.getElementById('chipErrorBox');
     if (sum !== 0) {
       errBox.style.display = 'block';
@@ -1062,6 +1117,7 @@
     errBox.style.display = 'none';
     appData.chips[date] = vals;
     await saveDataToCloud();
+    updateChipInputCheck();
     renderFullSummary();
     alert(`${date} のチップ精算を保存・同期しました！`);
   };
