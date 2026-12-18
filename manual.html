@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>雀荘百点會 収支管理 操作マニュアル</title>
+<style>
+  :root {
+    --bg: #121619;
+    --card: #1e2429;
+    --card-sub: #262e35;
+    --text: #f0f4f8;
+    --text-muted: #9aa5b1;
+    --accent: #10b981;
+    --border: #323f4b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { background: var(--bg); color: var(--text); line-height: 1.65; padding: 20px 14px 60px; }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  header {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+    margin-bottom: 16px;
+  }
+  header h1 { font-size: 20px; color: var(--accent); margin-bottom: 4px; }
+  header p { font-size: 13px; color: var(--text-muted); }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 14px;
+  }
+  h2 { font-size: 16px; color: var(--accent); margin-bottom: 10px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+  h3 { font-size: 14px; margin: 12px 0 6px; }
+  ul, ol { padding-left: 20px; font-size: 14px; }
+  li { margin-bottom: 6px; }
+  code, .formula {
+    background: var(--card-sub);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 2px 6px;
+    font-size: 13px;
+    color: #e2e8f0;
+  }
+  .formula-box {
+    background: var(--card-sub);
+    border-left: 3px solid var(--accent);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin: 8px 0;
+    font-size: 13px;
+  }
+  .badge {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    margin-right: 6px;
+  }
+  .b-saved { background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.5); }
+  .b-dirty { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.55); }
+  .b-empty { background: rgba(154, 165, 177, 0.14); color: var(--text-muted); border: 1px solid rgba(154, 165, 177, 0.35); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+  th, td { border: 1px solid var(--border); padding: 8px; text-align: left; }
+  th { background: var(--card-sub); color: var(--text-muted); font-weight: 700; }
+  .back-link {
+    display: inline-block;
+    margin-top: 10px;
+    color: var(--accent);
+    text-decoration: none;
+    font-weight: 700;
+    font-size: 14px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🀄 雀荘百点會 収支管理 操作マニュアル</h1>
+    <p>メンバー共有用ガイド（基本操作・営業日ルール・チップ精算・収支計算ロジック）</p>
+  </header>
+
+  <div class="card">
+    <h2>1. 基本ルール・同期</h2>
+    <ul>
+      <li><strong>リアルタイム同期：</strong>Firestore経由で全員の画面に自動反映されます。</li>
+      <li><strong>営業日（朝6時区切り）：</strong><code>0:00〜5:59</code> は前日の営業日扱い、<code>6:00</code> に当日へ切り替わります。日付をまたいだ半荘でも同じ日にまとまります。</li>
+      <li><strong>不在の共有固定：</strong>3人打ちの「不在」メンバーはFirestoreで全員共有され、変更するまで全端末で維持されます（同時入力中は片方の変更で画面が切り替わる点に注意）。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>2. 半荘入力の手順</h2>
+    <ol>
+      <li>ヘッダーの日付を確認します（通常は自動選択のまま）。</li>
+      <li><strong>3人打ち</strong> / <strong>4人打ち</strong> を選び、3人打ちの場合は「不在」を確認します。</li>
+      <li>素点（千点単位）を入力します。必要人数分を入力して確定（欄から抜ける・Enter）すると、残り1人の素点と順位が自動反映されます（順位の手動調整も可能）。</li>
+      <li><strong>「この半荘を記録する」</strong>を押して保存・同期します。</li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <h2>3. チップ移動と終了時精算</h2>
+    <h3>途中チップ移動</h3>
+    <p style="font-size:14px;">渡す人（-）と受け取る人（+）、枚数を指定して記録します。戦績（トップ率・平均順位）には影響せず、総合計ptと金額にのみ反映されます。</p>
+
+    <h3>対局終了時 チップ増減精算</h3>
+    <ul>
+      <li><span class="badge b-saved">確定済み</span> 保存済みの内容と一致している状態（ボタンは「確定済み（保存不要）」）。入力を変えると再保存できます。</li>
+      <li><span class="badge b-dirty">未保存の変更あり</span> 入力を変更した状態。合計0枚なら上書き保存できます。</li>
+      <li><span class="badge b-empty">未入力</span> まだ保存データがない状態。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>4. 収支計算ロジック</h2>
+    <div class="formula-box">
+      <strong>基準：</strong>35,000点持ち / 40,000点返し（千点単位で入力：素点プールは3人打ち <code>105</code>、4人打ち <code>140</code>）
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>モード</th>
+          <th>順位ウマ・オカ</th>
+          <th>2位〜ラスの計算式</th>
+          <th>1位の計算式</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>3人打ち</td>
+          <td>1位: +20 / 2位: +10 / 3位: -30</td>
+          <td><code>(素点 - 40) + ウマ</code></td>
+          <td><code>-(他2名のpt合計)</code></td>
+        </tr>
+        <tr>
+          <td>4人打ち</td>
+          <td>1位: +20 / 2位: +10 / 3位: ±0 / 4位: -30</td>
+          <td><code>(素点 - 40) + ウマ</code></td>
+          <td><code>-(他3名のpt合計)</code></td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="formula-box" style="margin-top:10px;">
+      <strong>総合計pt：</strong><code>半荘pt合計 + (チップ増減枚数 + チップ移動純増減) × chipRate</code>（初期値 <code>5pt/枚</code>）<br>
+      <strong>金額換算：</strong><code>総合計pt × 100円</code>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>5. 履歴・設定・バックアップ</h2>
+    <ul>
+      <li><strong>履歴一覧：</strong>最新30件を確認・削除できます（削除すると集計と同期データに反映）。</li>
+      <li><strong>設定：</strong>メンバー名やチップ換算レートを変更できます。</li>
+      <li><strong>バックアップ：</strong>「データをクリップボードにコピー」でJSONを保存し、復元欄に貼り付けて復元できます。</li>
+    </ul>
+    <a class="back-link" href="./index.html">← 収支管理画面に戻る</a>
+  </div>
+</div>
+</body>
+</html>
