@@ -250,6 +250,7 @@
   .sub-tab { flex: 1; padding: 7px; text-align: center; background: var(--card-sub); border-radius: 6px; font-size: 12px; font-weight: 700; color: var(--text-muted); cursor: pointer; }
   .sub-tab.active { background: var(--accent-dark); color: #fff; }
   .note { font-size: 12px; color: var(--text-muted); margin-top: 6px; line-height: 1.4; }
+  .manual-link { font-size: 12px; color: var(--accent); text-decoration: none; font-weight: 700; }
 </style>
 </head>
 <body>
@@ -259,7 +260,10 @@
     <h1>🀄 雀荘百点會</h1>
     <div id="syncStatus" class="sync-status">Firestore接続中...</div>
   </div>
-  <input type="date" id="targetDate" style="width: auto; padding: 4px 8px; font-size: 13px;">
+  <div style="display:flex; align-items:center; gap:8px;">
+    <a class="manual-link" href="./manual.html">マニュアル</a>
+    <input type="date" id="targetDate" style="width: auto; padding: 4px 8px; font-size: 13px;">
+  </div>
 </header>
 
 <div class="tabs">
@@ -283,7 +287,7 @@
       </div>
 
       <div id="nukeban-area" class="nukeban-box">
-        <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:4px;">不在（変更するまで固定）：</label>
+        <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:4px;">不在（全員で共有・変更するまで固定）：</label>
         <select id="nukebanSelect" onchange="onAbsentChanged()"></select>
       </div>
 
@@ -435,13 +439,25 @@
   const DEFAULT_DATA = {
     players: ['A', 'B', 'C', 'D'],
     chipRate: 5,
+    absentPlayer: 3,
     games: [],
     chips: {},
     chipTransfers: []
   };
 
+  function normalizeAbsentPlayer(val, fallback = 3) {
+    const n = Number(val);
+    if (Number.isInteger(n) && n >= 0 && n <= 3) return n;
+    const f = Number(fallback);
+    return (Number.isInteger(f) && f >= 0 && f <= 3) ? f : 3;
+  }
+
   let appData = JSON.parse(localStorage.getItem('sanma_app_v1')) || structuredClone(DEFAULT_DATA);
   if (!Array.isArray(appData.chipTransfers)) appData.chipTransfers = [];
+  appData.absentPlayer = normalizeAbsentPlayer(
+    appData.absentPlayer,
+    localStorage.getItem(ABSENT_STORAGE_KEY) ?? 3
+  );
 
   let currentMode = 3;
   let currentPeriod = 'day';
@@ -489,11 +505,13 @@
 
   async function saveDataToCloud() {
     localStorage.setItem('sanma_app_v1', JSON.stringify(appData));
+    localStorage.setItem(ABSENT_STORAGE_KEY, String(appData.absentPlayer));
     setSyncStatus('Firestoreへ保存中...');
     try {
       await setDoc(roomDocRef, {
         players: appData.players,
         chipRate: appData.chipRate,
+        absentPlayer: appData.absentPlayer,
         games: appData.games,
         chips: appData.chips,
         chipTransfers: appData.chipTransfers || [],
@@ -525,6 +543,7 @@
         appData = {
           players: Array.isArray(localCached.players) && localCached.players.length === 4 ? localCached.players : DEFAULT_DATA.players,
           chipRate: Number(localCached.chipRate) || 5,
+          absentPlayer: normalizeAbsentPlayer(localCached.absentPlayer, localStorage.getItem(ABSENT_STORAGE_KEY) ?? 3),
           games: Array.isArray(localCached.games) ? localCached.games : [],
           chips: localCached.chips && typeof localCached.chips === 'object' ? localCached.chips : {},
           chipTransfers: Array.isArray(localCached.chipTransfers) ? localCached.chipTransfers : []
@@ -537,15 +556,33 @@
       onSnapshot(roomDocRef, (docSnap) => {
         if (docSnap.exists()) {
           const data = docSnap.data();
+          const prevAbsent = appData.absentPlayer;
+          const nextAbsent = normalizeAbsentPlayer(
+            data.absentPlayer,
+            localStorage.getItem(ABSENT_STORAGE_KEY) ?? 3
+          );
           appData = {
             players: Array.isArray(data.players) && data.players.length === 4 ? data.players : ['A', 'B', 'C', 'D'],
             chipRate: Number(data.chipRate) || 5,
+            absentPlayer: nextAbsent,
             games: Array.isArray(data.games) ? data.games : [],
             chips: data.chips && typeof data.chips === 'object' ? data.chips : {},
             chipTransfers: Array.isArray(data.chipTransfers) ? data.chipTransfers : []
           };
           localStorage.setItem('sanma_app_v1', JSON.stringify(appData));
-          refreshAllUI();
+          localStorage.setItem(ABSENT_STORAGE_KEY, String(nextAbsent));
+          if (prevAbsent !== nextAbsent) {
+            refreshAllUI();
+          } else {
+            renderSettings();
+            renderNukebanOptions();
+            renderQuickSummary();
+            renderChipTransferControls();
+            renderChipTransferList();
+            renderChipInputs();
+            renderFullSummary();
+            renderHistory();
+          }
           setSyncStatus('リアルタイム同期中', 'ok');
         }
       }, (err) => {
@@ -586,23 +623,23 @@
     renderInputRows();
   };
 
-  // 不在者変更時にlocalStorageへ保存して固定
-  window.onAbsentChanged = function() {
+  // 不在者変更時にFirestoreへ共有保存（＋localStorage控え）
+  window.onAbsentChanged = async function() {
     const sel = document.getElementById('nukebanSelect');
-    if (sel) {
-      localStorage.setItem(ABSENT_STORAGE_KEY, sel.value);
-    }
+    if (!sel) return;
+    const nextAbsent = normalizeAbsentPlayer(sel.value, 3);
+    appData.absentPlayer = nextAbsent;
+    localStorage.setItem(ABSENT_STORAGE_KEY, String(nextAbsent));
     renderInputRows();
+    await saveDataToCloud();
   };
 
   function renderNukebanOptions() {
     const sel = document.getElementById('nukebanSelect');
-    const saved = localStorage.getItem(ABSENT_STORAGE_KEY);
-    const targetVal = (saved !== null && ['0', '1', '2', '3'].includes(saved))
-      ? saved
-      : (sel.value && ['0', '1', '2', '3'].includes(sel.value) ? sel.value : '3');
+    if (!sel) return;
+    const targetVal = normalizeAbsentPlayer(appData.absentPlayer, 3);
     sel.innerHTML = appData.players.map((name, idx) => `<option value="${idx}">${name}（不在）</option>`).join('');
-    sel.value = targetVal;
+    sel.value = String(targetVal);
   }
 
   window.renderInputRows = function() {
@@ -1329,6 +1366,7 @@
         appData = {
           players: parsed.players.length === 4 ? parsed.players : ['A', 'B', 'C', 'D'],
           chipRate: Number(parsed.chipRate) || 5,
+          absentPlayer: normalizeAbsentPlayer(parsed.absentPlayer, appData.absentPlayer),
           games: parsed.games,
           chips: parsed.chips || {},
           chipTransfers: Array.isArray(parsed.chipTransfers) ? parsed.chipTransfers : []
