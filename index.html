@@ -90,22 +90,22 @@
   }
 
   .player-row {
-  display: grid;
-  grid-template-columns: 1fr 110px;
-  grid-template-areas:
-    "name rank"
-    "score pt";
-  gap: 8px 10px;
-  align-items: center;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--border);
-}
-.player-row:last-child { border-bottom: none; }
-.player-row.disabled { opacity: 0.35; }
-.p-name { grid-area: name; font-weight: 700; font-size: 18px; }
-.player-row > div:nth-child(2) { grid-area: rank; }
-.player-row > div:nth-child(3) { grid-area: score; }
-.pt-preview { grid-area: pt; text-align: right; font-size: 18px; font-weight: 800; }
+    display: grid;
+    grid-template-columns: 1fr 110px;
+    grid-template-areas:
+      "name rank"
+      "score pt";
+    gap: 8px 10px;
+    align-items: center;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .player-row:last-child { border-bottom: none; }
+  .player-row.disabled { opacity: 0.35; }
+  .p-name { grid-area: name; font-weight: 700; font-size: 18px; }
+  .player-row > div:nth-child(2) { grid-area: rank; }
+  .player-row > div:nth-child(3) { grid-area: score; }
+  .pt-preview { grid-area: pt; text-align: right; font-size: 18px; font-weight: 800; }
   .plus { color: #34d399; }
   .minus { color: #f87171; }
 
@@ -260,11 +260,11 @@
       </div>
 
       <div id="nukeban-area" class="nukeban-box">
-        <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:4px;">抜け番（変更するまで固定）：</label>
-        <select id="nukebanSelect" onchange="renderInputRows()"></select>
+        <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:4px;">不在（変更するまで固定）：</label>
+        <select id="nukebanSelect" onchange="onAbsentChanged()"></select>
       </div>
 
-     <div style="display:none;">
+      <div style="display:none;">
         <div>メンバー</div>
         <div>順位</div>
         <div style="text-align:right;">素点(千点単位)</div>
@@ -406,6 +406,8 @@
   const db = getFirestore(app);
   const roomDocRef = doc(db, "rooms", "hyakutennkai");
 
+  const ABSENT_STORAGE_KEY = 'hyakkten_absent_player';
+
   const DEFAULT_DATA = {
     players: ['A', 'B', 'C', 'D'],
     chipRate: 5,
@@ -424,6 +426,23 @@
 
   const okaUma3 = { 1: 20, 2: 10, 3: -30 };
   const okaUma4 = { 1: 20, 2: 10, 3: 0, 4: -30 };
+
+  // 朝6時区切りの営業日（0:00〜5:59は前日扱い、6:00に当日へ切り替え）
+  function getBusinessDate(cutoffHour = 6) {
+    const d = new Date(Date.now() - cutoffHour * 60 * 60 * 1000);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function getActiveDate() {
+    const el = document.getElementById('targetDate');
+    if (el && !el.value) {
+      el.value = getBusinessDate(6);
+    }
+    return el ? el.value : getBusinessDate(6);
+  }
 
   function setSyncStatus(text, type = '') {
     const el = document.getElementById('syncStatus');
@@ -465,10 +484,7 @@
   }
 
   async function initCloudSync() {
-    const now = new Date();
-    const jstOffset = 9 * 60 * 60 * 1000;
-    const today = new Date(now.getTime() + jstOffset).toISOString().split('T')[0];
-    document.getElementById('targetDate').value = today;
+    document.getElementById('targetDate').value = getBusinessDate(6);
     document.getElementById('targetDate').addEventListener('change', () => {
       renderQuickSummary();
       renderChipTransferList();
@@ -546,11 +562,23 @@
     renderInputRows();
   };
 
+  // 不在者変更時にlocalStorageへ保存して固定
+  window.onAbsentChanged = function() {
+    const sel = document.getElementById('nukebanSelect');
+    if (sel) {
+      localStorage.setItem(ABSENT_STORAGE_KEY, sel.value);
+    }
+    renderInputRows();
+  };
+
   function renderNukebanOptions() {
     const sel = document.getElementById('nukebanSelect');
-    const prev = sel.value || '3';
-    sel.innerHTML = appData.players.map((name, idx) => `<option value="${idx}">${name}（抜け番）</option>`).join('');
-    sel.value = prev;
+    const saved = localStorage.getItem(ABSENT_STORAGE_KEY);
+    const targetVal = (saved !== null && ['0', '1', '2', '3'].includes(saved))
+      ? saved
+      : (sel.value && ['0', '1', '2', '3'].includes(sel.value) ? sel.value : '3');
+    sel.innerHTML = appData.players.map((name, idx) => `<option value="${idx}">${name}（不在）</option>`).join('');
+    sel.value = targetVal;
   }
 
   window.renderInputRows = function() {
@@ -578,7 +606,7 @@
           <div class="p-name">${appData.players[i]}</div>
           <div>
             <select id="rank-${i}" ${isOut ? 'disabled' : ''} onchange="onRankChanged()">
-              ${isOut ? '<option value="0">抜け</option>' : rankOptions}
+              ${isOut ? '<option value="0">不在</option>' : rankOptions}
             </select>
           </div>
           <div id="score-cell-${i}">
@@ -643,7 +671,6 @@
     return div;
   }
 
-  // 入力中は DOM を壊さず、保存ボタンの有効状態だけ軽く更新
   window.onScoreTyping = function() {
     const nukebanIdx = (currentMode === 3) ? parseInt(document.getElementById('nukebanSelect').value, 10) : -1;
     const activeIndices = [0, 1, 2, 3].filter(i => i !== nukebanIdx);
@@ -668,14 +695,12 @@
       saveBtn.disabled = true;
       return;
     }
-    // まだ入力途中ならエラー表示を消してボタンだけ無効化
     if (autoScoreIdx === null && enteredCount < neededForAuto) {
       errBox.style.display = 'none';
       saveBtn.disabled = true;
     }
   };
 
-  // 確定（blur / Enter / change）時に自動計算と順位反映を行う
   window.onScoreCommitted = function() {
     recalculateBoard(true);
   };
@@ -714,12 +739,10 @@
 
     const enteredCount = Object.keys(scoresMap).length;
 
-    // 必要人数が揃ったら残り1人を自動枠にする
     if (allowAutoAssign && !hasInvalid && autoScoreIdx === null && enteredCount === neededForAuto && emptyIndices.length === 1) {
       autoScoreIdx = emptyIndices[0];
     }
 
-    // 入力が足りなくなったら自動枠を解除して元に戻す
     if (autoScoreIdx !== null && enteredCount < neededForAuto) {
       const prevAutoEl = document.getElementById(`auto-score-${autoScoreIdx}`);
       const prevVal = prevAutoEl && !isNaN(parseInt(prevAutoEl.innerText, 10)) ? prevAutoEl.innerText : '';
@@ -816,7 +839,7 @@
     const saveBtn = document.getElementById('saveHanchanBtn');
     if (saveBtn.disabled) return;
 
-    const date = document.getElementById('targetDate').value;
+    const date = getActiveDate();
     const nukebanIdx = (currentMode === 3) ? parseInt(document.getElementById('nukebanSelect').value, 10) : -1;
     const totalPool = (currentMode === 3) ? 105 : 140;
     const activeIndices = [0, 1, 2, 3].filter(i => i !== nukebanIdx);
@@ -866,7 +889,7 @@
   };
 
   function renderQuickSummary() {
-    const date = document.getElementById('targetDate').value;
+    const date = getActiveDate();
     document.getElementById('todaySummaryTitle').innerText = `${date} の暫定合計（半荘のみ）`;
     const dayGames = appData.games.filter(g => g.date === date);
     const totals = [0, 0, 0, 0];
@@ -914,7 +937,7 @@
   };
 
   window.addChipTransfer = async function() {
-    const date = document.getElementById('targetDate').value;
+    const date = getActiveDate();
     const fromIdx = parseInt(document.getElementById('chipFromSelect').value, 10);
     const toIdx = parseInt(document.getElementById('chipToSelect').value, 10);
     const amount = parseInt(document.getElementById('chipTransferAmount').value, 10);
@@ -959,7 +982,7 @@
   function renderChipTransferList() {
     const listEl = document.getElementById('chipTransferList');
     if (!listEl) return;
-    const date = document.getElementById('targetDate').value;
+    const date = getActiveDate();
     const dayTransfers = (appData.chipTransfers || []).filter(t => t.date === date);
 
     if (dayTransfers.length === 0) {
@@ -1004,7 +1027,7 @@
   }
 
   function renderChipInputs() {
-    const date = document.getElementById('targetDate').value;
+    const date = getActiveDate();
     document.getElementById('chipDateLabel').innerText = date;
     const savedChips = appData.chips[date] || [0, 0, 0, 0];
     let html = '';
@@ -1022,7 +1045,7 @@
   }
 
   window.saveChips = async function() {
-    const date = document.getElementById('targetDate').value;
+    const date = getActiveDate();
     const vals = [];
     let sum = 0;
     for (let i = 0; i < 4; i++) {
@@ -1057,7 +1080,7 @@
   }
 
   function renderFullSummary() {
-    const targetDate = document.getElementById('targetDate').value;
+    const targetDate = getActiveDate();
     const targetMonth = targetDate.slice(0, 7);
     const targetYear = targetDate.slice(0, 4);
 
@@ -1177,7 +1200,7 @@
     list.innerHTML = recent.map(g => {
       const cells = [0, 1, 2, 3].map(i => {
         if (g.ranks[i] === 0) {
-          return `<div class="h-cell" style="opacity:0.4;">${appData.players[i]}<br>抜け</div>`;
+          return `<div class="h-cell" style="opacity:0.4;">${appData.players[i]}<br>不在</div>`;
         }
         const cls = g.pts[i] >= 0 ? 'plus' : 'minus';
         return `<div class="h-cell">
